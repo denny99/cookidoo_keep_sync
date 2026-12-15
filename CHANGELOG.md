@@ -1,6 +1,16 @@
 # CHANGELOG
 
 
+## v2.1.0 (2026-12-15)
+
+### Features
+
+- Add brand icon (shown in Home Assistant 2026.3 and later)
+  ([`b6ad907`](https://github.com/denny99/cookidoo_keep_sync/commit/b6ad90766eacc8eb5134388deb90fdc169067f00))
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v2.0.4 (2026-07-27)
 
 ### Bug Fixes
