@@ -19,7 +19,7 @@ This integration solves both: it copies the items into a fully editable Google K
 - **No double-imports**: after copying, the Cookidoo item is marked as completed there so it doesn't show up again on the next sync (assuming the Cookidoo integration supports `update_item`)
 - **Already-checked items are ignored** in both lists
 - **Sort by personal supermarket order** (e.g. fruit/veg → meat → cheese → drinks)
-- **Quantity aggregation**: multiple recipes wanting the same ingredient get merged with summed/converted quantities (e.g. `Zwiebeln (70 g + 1 Stk)`, `800 g + 0.5 kg → 1.3 kg`)
+- **Quantity aggregation**: the same ingredient from several recipes or typed by hand in Keep (singular/plural too) is merged with summed/converted quantities (e.g. `Zwiebeln (70 g + 1 Stk)`, `800 g + 0.5 kg → 1.3 kg`, `Zwiebel 5Stk` + `2 Zwiebeln` → `Zwiebel (7 Stk)`)
 - **Bulk LLM classification** of unknown items: a single call to Claude / OpenAI / Ollama classifies all leftover items at once — structured `[N] Category` output is parsed via regex. Previously-learned examples are sent along to calibrate the LLM on your personal category names
 - **Auto-learning**: every LLM-classified item is persisted; subsequent syncs resolve it from the local cache. The LLM is only consulted for genuinely new items
 - **Editable cache**: review and override LLM classifications via Settings → Devices & Services → Cookidoo → Configure → Learned mappings
@@ -156,9 +156,12 @@ learned:
 
 ```
 1. Read all OPEN (unchecked) items from Cookidoo + Google Keep.
-   Group cookidoo items with the same name and aggregate quantities
-   (compatible units summed/converted, incompatible kept side-by-side).
-   Merge with manual Keep items into a deduplicated combined list.
+   Merge Cookidoo items and manual Keep items into one list: the same
+   ingredient (also singular/plural: Zwiebel/Zwiebeln, Ei/Eier, Apfel/Äpfel)
+   becomes one entry. Hand-typed quantities are understood too
+   ("150 G Mehl", "Eier 4", "Zwiebeln 5Stk", "Mehl: 200g", "½ TL Salz",
+   "etwas Pfeffer"); compatible units are summed/converted, incompatible
+   ones kept side-by-side ("Zwiebeln (100 g + 2 Stk)").
 
 2. Classify:
      a) Cache hit (offline, instant)                → category from cache

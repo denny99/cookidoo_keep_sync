@@ -21,10 +21,10 @@ class TestParseQty:
             ("0.5 kg", 0.5, "kg"),
             ("1/2 TL", 0.5, "tl"),
             ("3/4 EL", 0.75, "el"),
-            ("1 Stk", 1.0, "stk"),
-            ("1 Stk.", 1.0, "stk"),
-            ("2 Zehen", 2.0, "zehen"),
-            ("1 Prise", 1.0, "prise"),
+            ("1 Stk", 1.0, "Stk"),
+            ("1 Stk.", 1.0, "Stk"),
+            ("2 Zehen", 2.0, "Zehe"),
+            ("1 Prise", 1.0, "Prise"),
             ("100", 100.0, ""),
             ("1-2 EL", 2.0, "el"),  # Range nimmt obere Grenze
             ("1,5-2 kg", 2.0, "kg"),
@@ -52,10 +52,10 @@ class TestAggregateSameUnit:
         assert aggregate(["1 Stk.", "2 Stk"]) == "3 Stk"
 
     def test_plurals_merged(self):
-        assert aggregate(["1 Zehe", "2 Zehen"]) == "3 Zehe"
+        assert aggregate(["1 Zehe", "2 Zehen"]) == "3 Zehen"
 
     def test_prise(self):
-        assert aggregate(["1 Prise", "1 Prise"]) == "2 Prise"
+        assert aggregate(["1 Prise", "1 Prise"]) == "2 Prisen"
 
 
 class TestAggregateConversion:
@@ -98,13 +98,15 @@ class TestAggregateMixedGroups:
     def test_mass_plus_count(self):
         assert aggregate(["70 g", "1 Stk"]) == "70 g + 1 Stk"
 
-    def test_keeps_unparseable_separate(self):
-        result = aggregate(["nach Geschmack", "1 Prise"])
-        assert "1 Prise" in result
-        assert "nach Geschmack" in result
+    def test_vague_dropped_next_to_number(self):
+        # „nach Geschmack“ sagt beim Einkaufen nichts, wenn es eine Zahl gibt
+        assert aggregate(["nach Geschmack", "1 Prise"]) == "1 Prise"
 
-    def test_dedupes_unparseable(self):
-        assert aggregate(["nach Geschmack", "nach Geschmack"]) == "nach Geschmack"
+    def test_dedupes_vague(self):
+        assert aggregate(["nach Geschmack", "n. B."]) == "n. B."
+
+    def test_keeps_unparseable_separate(self):
+        assert aggregate(["1 Prise", "reichlich"]) == "1 Prise + reichlich"
 
     def test_three_groups(self):
         result = aggregate(["100 g", "1 EL", "2 Stk"])

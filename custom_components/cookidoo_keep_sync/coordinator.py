@@ -10,12 +10,6 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
 
-class _CookidooGroup(TypedDict):
-    name: str
-    qtys: list[str]
-    uids: list[str]
-
-
 class SyncResult(TypedDict):
     added: list[tuple[str, str]]
     completed_in_cookidoo: list[str]
@@ -24,8 +18,7 @@ class SyncResult(TypedDict):
     recovered: bool
 
 from .classifier import UNKNOWN, classify_bulk_with_llm, classify_from_cache
-from .quantities import aggregate as aggregate_qtys
-from .quantities import normalize_for_dedup, split_name_qty, strip_qty_parens
+from .quantities import merge_items, strip_qty_parens
 from .const import (
     CONF_CATEGORIES,
     CONF_CATEGORIES_ENTITY,
@@ -261,55 +254,26 @@ async def async_run_sync(hass: HomeAssistant, entry_id: str) -> SyncResult:
         cookidoo_items = []
     keep_items = await async_get_todo_items(hass, keep_entity)
 
-    # Phase 1: Cookidoo-Items mit gleichem Namen gruppieren und Mengen aggregieren.
-    # Quantity-Quelle: bevorzugt das description-Feld der Todo-Item, sonst Trailing-Qty
-    # aus dem Summary parsen (z.B. "Zwiebeln 70 g").
-    cookidoo_groups: dict[str, _CookidooGroup] = {}  # lower(name) -> group
+    # Phase 1+2: Cookidoo-Items und offene Keep-Items zusammenführen.
+    # Gleiche Zutat (auch Singular/Plural, „Zwiebel“/„Zwiebeln“) wird zu
+    # EINEM Eintrag, Mengen werden summiert bzw. umgerechnet — auch frei
+    # getippte Keep-Mengen wie „150 G Mehl“ oder „Zwiebeln 5Stk“.
+    # Mengenquelle bei Cookidoo: bevorzugt das description-Feld, sonst die
+    # Menge im Summary. Cookidoo zuerst, damit der Cookidoo-Name gewinnt.
+    entries: list[tuple[str, str]] = []
+    cookidoo_to_complete: list[str] = []
     for it in cookidoo_items:
         if not _is_open(it):
             continue
         raw_summary = (it.get("summary") or "").strip()
         if not raw_summary:
             continue
-        desc = (it.get("description") or "").strip()
-        if desc:
-            name, qty = raw_summary, desc
-        else:
-            name, qty = split_name_qty(raw_summary)
-        key = name.lower()
-        g = cookidoo_groups.setdefault(key, {"name": name, "qtys": [], "uids": []})
-        if qty:
-            g["qtys"].append(qty)
-        g["uids"].append(it.get("uid") or raw_summary)
-
-    cookidoo_summaries: list[str] = []
-    cookidoo_to_complete: list[str] = []
-    for key, g in cookidoo_groups.items():
-        qty_str = aggregate_qtys(g["qtys"])
-        final = f"{g['name']} ({qty_str})" if qty_str else g["name"]
-        cookidoo_summaries.append(final)
-        cookidoo_to_complete.extend(g["uids"])
-
-    # Phase 2: Mit offenen Keep-Items mergen. Dedup vergleicht Namen ohne
-    # Klammer-Zusatz, damit Cookidoo "Zwiebeln (70 g)" das Keep-"Zwiebeln" ersetzt.
-    seen: set[str] = set()
-    combined: list[str] = []
-
-    def _push(summary: str) -> None:
-        s = summary.strip()
-        if not s:
-            return
-        key = normalize_for_dedup(s)
-        if key in seen:
-            return
-        seen.add(key)
-        combined.append(s)
-
-    for s in cookidoo_summaries:
-        _push(s)
+        entries.append((raw_summary, (it.get("description") or "").strip()))
+        cookidoo_to_complete.append(it.get("uid") or raw_summary)
     for it in keep_items:
         if _is_open(it):
-            _push(it.get("summary") or "")
+            entries.append(((it.get("summary") or "").strip(), ""))
+    combined: list[str] = merge_items(entries)
 
     cat_index = {c: i for i, c in enumerate(categories)}
     if UNKNOWN not in cat_index:
