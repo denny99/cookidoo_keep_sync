@@ -1,6 +1,38 @@
 # CHANGELOG
 
 
+## v2.2.0 (2026-12-19)
+
+### Bug Fixes
+
+- Schon gemergte Cookidoo-Items nicht doppelt addieren
+  ([`73994a3`](https://github.com/denny99/cookidoo_keep_sync/commit/73994a3a00eba0b1b7c2d96d9abf2f4379df5c78))
+
+Schlägt das Abhaken in Cookidoo fehl, bleibt das Item offen. Weil Keep-Mengen jetzt addiert statt
+  verworfen werden, wüchse seine Menge sonst bei jedem Sync. Gemergte Cookidoo-UIDs werden
+  gespeichert, beim nächsten Lauf nur erneut abgehakt und nicht wieder gezählt. Bei gleicher Zutat
+  bleibt der Name, der schon in Keep steht.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Features
+
+- Zutaten robuster zusammenfassen (Singular/Plural, handgeschriebene Mengen)
+  ([`b31705e`](https://github.com/denny99/cookidoo_keep_sync/commit/b31705e9b7c6c0e280ddc32f1b681e1f74cdb728))
+
+- ingredient_key: Grundform des letzten Wortes (Zwiebel/Zwiebeln, Ei/Eier, Apfel/Äpfel,
+  Knoblauchzehe/-zehen), vorangestellte Wörter bleiben, damit Paprika/Paprikapulver und Sahne/Saure
+  Sahne getrennt bleiben. - parse_item: Menge vorne, hinten, in Klammern und ohne Zahl („150 G
+  Mehl“, „Eier 4“, „Zwiebeln 5Stk“, „Mehl: 200g“, „Milch - 1L“, „½ TL Salz“, „2-3 Knoblauchzehen“,
+  „etwas Pfeffer“, „n. B.“, Zahlwörter). - aggregate: mehr Einheiten-Aliase (gr, Essl., Teel.,
+  Pck./Päckchen, Bd., Ltr., Pfund …), Stückzahl ohne Einheit und Stk in einem Topf, Plural in der
+  Anzeige (2 Dosen), vage Mengen nur ohne Zahl. - merge_items ersetzt Gruppierung und Dedup im
+  Coordinator: Keep-Mengen werden jetzt zu Cookidoo-Mengen addiert statt verworfen; die Ausgabe ist
+  idempotent. - Tabellentests mit über 300 Fällen.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v2.1.0 (2026-12-15)
 
 ### Features
