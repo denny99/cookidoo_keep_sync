@@ -267,3 +267,45 @@ def test_merge_is_idempotent(entries, expected):
 def test_single_line_output_is_stable(line: str, name: str, qty: str):
     once = merge_items([(line, "")])
     assert merge_items([(s, "") for s in once]) == once
+
+
+# ---------------------------------------------------------------------------
+# Zwei Syncs hintereinander: Abhaken in Cookidoo ist fehlgeschlagen
+# ---------------------------------------------------------------------------
+from quantities import build_entries  # noqa: E402
+
+
+def _sync(cookidoo, keep, already_merged=frozenset()):
+    entries, refs = build_entries(cookidoo, keep, already_merged)
+    return merge_items(entries), refs
+
+
+def test_failed_complete_does_not_double_count():
+    cookidoo = [{"uid": "c1", "summary": "Zwiebeln", "description": "70 g"}]
+    keep = [{"summary": "2 Zwiebeln"}]
+    first, refs = _sync(cookidoo, keep)
+    assert first == ["Zwiebeln (70 g + 2 Stk)"]
+    assert refs == ["c1"]
+    # Cookidoo-Item ist noch offen (Abhaken fehlgeschlagen), Keep zeigt die Ausgabe.
+    keep2 = [{"summary": s} for s in first]
+    second, refs2 = _sync(cookidoo, keep2, already_merged=set(refs))
+    assert second == first
+    assert refs2 == ["c1"]  # wird erneut abgehakt
+
+
+def test_new_recipe_still_adds():
+    keep = [{"summary": "Zwiebeln (70 g)"}]
+    cookidoo = [
+        {"uid": "c1", "summary": "Zwiebeln", "description": "70 g"},  # alt, offen
+        {"uid": "c2", "summary": "Zwiebel", "description": "30 g"},   # neues Rezept
+    ]
+    result, refs = _sync(cookidoo, keep, already_merged={"c1"})
+    assert result == ["Zwiebeln (100 g)"]  # Keep-Name bleibt stehen
+    assert refs == ["c1", "c2"]
+
+
+def test_without_guard_it_would_double_count():
+    """Gegenprobe: ohne `already_merged` addiert der zweite Lauf erneut."""
+    cookidoo = [{"uid": "c1", "summary": "Zwiebeln", "description": "70 g"}]
+    result, _ = _sync(cookidoo, [{"summary": "Zwiebeln (70 g)"}])
+    assert result == ["Zwiebeln (140 g)"]

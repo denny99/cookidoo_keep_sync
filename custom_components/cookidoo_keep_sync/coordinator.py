@@ -18,7 +18,7 @@ class SyncResult(TypedDict):
     recovered: bool
 
 from .classifier import UNKNOWN, classify_bulk_with_llm, classify_from_cache
-from .quantities import merge_items, strip_qty_parens
+from .quantities import build_entries, merge_items, strip_qty_parens
 from .const import (
     CONF_CATEGORIES,
     CONF_CATEGORIES_ENTITY,
@@ -36,6 +36,7 @@ _LOGGER = logging.getLogger(__name__)
 
 STORAGE_VERSION = 1
 JOURNAL_STORAGE_VERSION = 1
+MERGED_STORAGE_VERSION = 1
 
 # Im todo-Component-Standard: Status NEEDS_ACTION = offen, COMPLETED = abgehakt
 STATUS_OPEN = "needs_action"
@@ -83,6 +84,25 @@ async def _load_journal(
 async def _clear_journal(hass: HomeAssistant, entry_id: str) -> None:
     store: Store = Store(hass, JOURNAL_STORAGE_VERSION, _journal_key(entry_id))
     await store.async_save(None)
+
+
+def _merged_key(entry_id: str) -> str:
+    return f"{DOMAIN}_{entry_id}_merged_cookidoo"
+
+
+async def _load_merged_uids(hass: HomeAssistant, entry_id: str) -> set[str]:
+    """Cookidoo-Items, deren Menge schon in Keep steht, deren Abhaken aber
+    noch aussteht. Schützt vor doppelter Addition beim nächsten Sync."""
+    store: Store = Store(hass, MERGED_STORAGE_VERSION, _merged_key(entry_id))
+    data = await store.async_load()
+    return set((data or {}).get("uids") or [])
+
+
+async def _save_merged_uids(
+    hass: HomeAssistant, entry_id: str, uids: set[str]
+) -> None:
+    store: Store = Store(hass, MERGED_STORAGE_VERSION, _merged_key(entry_id))
+    await store.async_save({"uids": sorted(uids)})
 
 
 async def async_get_todo_items(
@@ -259,20 +279,15 @@ async def async_run_sync(hass: HomeAssistant, entry_id: str) -> SyncResult:
     # EINEM Eintrag, Mengen werden summiert bzw. umgerechnet — auch frei
     # getippte Keep-Mengen wie „150 G Mehl“ oder „Zwiebeln 5Stk“.
     # Mengenquelle bei Cookidoo: bevorzugt das description-Feld, sonst die
-    # Menge im Summary. Cookidoo zuerst, damit der Cookidoo-Name gewinnt.
-    entries: list[tuple[str, str]] = []
-    cookidoo_to_complete: list[str] = []
-    for it in cookidoo_items:
-        if not _is_open(it):
-            continue
-        raw_summary = (it.get("summary") or "").strip()
-        if not raw_summary:
-            continue
-        entries.append((raw_summary, (it.get("description") or "").strip()))
-        cookidoo_to_complete.append(it.get("uid") or raw_summary)
-    for it in keep_items:
-        if _is_open(it):
-            entries.append(((it.get("summary") or "").strip(), ""))
+    # Menge im Summary. Bei gleicher Zutat bleibt der Name, der schon in
+    # Keep steht; neue Zutaten tragen den Cookidoo-Namen.
+    # Schon gemergte, aber nicht abgehakte Cookidoo-Items zählen nicht doppelt.
+    already_merged = await _load_merged_uids(hass, entry_id)
+    entries, cookidoo_to_complete = build_entries(
+        [it for it in cookidoo_items if _is_open(it)],
+        [it for it in keep_items if _is_open(it)],
+        already_merged,
+    )
     combined: list[str] = merge_items(entries)
 
     cat_index = {c: i for i, c in enumerate(categories)}
@@ -341,7 +356,14 @@ async def async_run_sync(hass: HomeAssistant, entry_id: str) -> SyncResult:
 
     if nothing_to_do:
         _LOGGER.info("Cookidoo→Keep Sync: nichts zu tun (Liste bereits aktuell)")
+        if already_merged:
+            await _save_merged_uids(hass, entry_id, set())
     else:
+        # Ab hier stehen die Mengen aller offenen Cookidoo-Items im Soll-
+        # Zustand (und im Journal). Vor dem Schreiben merken, damit ein
+        # Abbruch oder ein fehlgeschlagenes Abhaken nicht doppelt zählt.
+        await _save_merged_uids(hass, entry_id, set(cookidoo_to_complete))
+
         # Phase 6: Safe sync — journal-protected delete→add→complete.
         #
         # Before any destructive operation, persist the desired Keep state
@@ -413,6 +435,20 @@ async def async_run_sync(hass: HomeAssistant, entry_id: str) -> SyncResult:
                     "Cookidoo-Completes übersprungen (%s nicht erreichbar): %s",
                     cookidoo_entity, err,
                 )
+
+            # Nur was noch offen ist, bleibt als „schon gemergt“ gemerkt.
+            try:
+                after = await async_get_todo_items(hass, cookidoo_entity)
+                still_open = {
+                    it.get("uid") or (it.get("summary") or "").strip()
+                    for it in after
+                    if _is_open(it)
+                }
+                await _save_merged_uids(
+                    hass, entry_id, still_open & set(cookidoo_to_complete)
+                )
+            except HomeAssistantError as err:
+                _LOGGER.debug("Cookidoo-Nachkontrolle fehlgeschlagen: %s", err)
 
     if learned_new:
         learned.update(learned_new)

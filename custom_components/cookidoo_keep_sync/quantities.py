@@ -538,6 +538,36 @@ def merge_items(entries: Iterable[tuple[str, str | None]]) -> list[str]:
     return result
 
 
+def build_entries(
+    cookidoo_open: Iterable[dict],
+    keep_open: Iterable[dict],
+    already_merged: set[str] | frozenset[str] = frozenset(),
+) -> tuple[list[tuple[str, str]], list[str]]:
+    """Baut die Eingabe für `merge_items` aus offenen Todo-Items.
+
+    Rückgabe: (entries, cookidoo_refs_zum_Abhaken). Cookidoo-Items, deren
+    Referenz in `already_merged` steht, sind schon in einer früheren Keep-
+    Zeile enthalten (ihr Abhaken war fehlgeschlagen): Sie werden erneut
+    abgehakt, ihre Menge aber nicht noch einmal addiert — sonst wüchse sie
+    bei jedem Sync."""
+    # Keep zuerst: der Name, der schon auf der Liste steht, bleibt stehen
+    # (stabiler Cache-Key für die Kategorie, kein Hin und Her Zwiebel/Zwiebeln).
+    entries: list[tuple[str, str]] = [
+        ((it.get("summary") or "").strip(), "") for it in keep_open
+    ]
+    to_complete: list[str] = []
+    for it in cookidoo_open:
+        summary = (it.get("summary") or "").strip()
+        if not summary:
+            continue
+        ref = it.get("uid") or summary
+        to_complete.append(ref)
+        if ref in already_merged:
+            continue
+        entries.append((summary, (it.get("description") or "").strip()))
+    return entries, to_complete
+
+
 def _pick_display_unit(group: str, canonical_total: float) -> tuple[str, float]:
     for unit, factor in _GROUP_DISPLAY[group]:
         if canonical_total >= factor:
